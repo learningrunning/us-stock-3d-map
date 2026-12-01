@@ -1,0 +1,168 @@
+ticker,name,source
+AAPL,Apple,both
+MSFT,Microsoft,both
+NVDA,NVIDIA,both
+AMZN,Amazon,both
+GOOGL,Alphabet,both
+META,Meta Platforms,both
+AVGO,Broadcom,both
+TSLA,Tesla,both
+COST,Costco,both
+NFLX,Netflix,both
+PLTR,Palantir,both
+AMD,AMD,both
+CSCO,Cisco,both
+TMUS,T-Mobile US,both
+LIN,Linde,both
+ISRG,Intuitive Surgical,both
+PEP,PepsiCo,both
+INTU,Intuit,both
+TXN,Texas Instruments,both
+QCOM,Qualcomm,both
+BKNG,Booking Holdings,both
+AMGN,Amgen,both
+ADBE,Adobe,both
+AMAT,Applied Materials,both
+MU,Micron,both
+LRCX,Lam Research,both
+GILD,Gilead Sciences,both
+HON,Honeywell,both
+CMCSA,Comcast,both
+APP,AppLovin,both
+PANW,Palo Alto Networks,both
+KLAC,KLA,both
+ADP,ADP,both
+INTC,Intel,both
+ADI,Analog Devices,both
+CRWD,CrowdStrike,both
+SBUX,Starbucks,both
+CEG,Constellation Energy,both
+VRTX,Vertex Pharmaceuticals,both
+DASH,DoorDash,both
+ORLY,O'Reilly Automotive,both
+CDNS,Cadence Design,both
+MAR,Marriott,both
+SNPS,Synopsys,both
+CTAS,Cintas,both
+ABNB,Airbnb,both
+MDLZ,Mondelez,both
+FTNT,Fortinet,both
+REGN,Regeneron,both
+PYPL,PayPal,both
+MRVL,Marvell,n100
+ADSK,Autodesk,both
+WDAY,Workday,both
+CSX,CSX,both
+AXON,Axon,both
+CHTR,Charter,both
+ROP,Roper,both
+NXPI,NXP,both
+AEP,American Electric Power,both
+MNST,Monster Beverage,both
+FAST,Fastenal,both
+PAYX,Paychex,both
+PCAR,PACCAR,both
+KDP,Keurig Dr Pepper,both
+ROST,Ross Stores,both
+DDOG,Datadog,both
+TTWO,Take-Two,both
+BKR,Baker Hughes,both
+EXC,Exelon,both
+XEL,Xcel Energy,both
+CPRT,Copart,both
+EA,Electronic Arts,both
+VRSK,Verisk,both
+CTSH,Cognizant,both
+IDXX,IDEXX,both
+ZS,Zscaler,n100
+KHC,Kraft Heinz,both
+GEHC,GE HealthCare,both
+TEAM,Atlassian,n100
+ODFL,Old Dominion,both
+DXCM,Dexcom,both
+WBD,Warner Bros Discovery,both
+TTD,Trade Desk,both
+ASML,ASML,n100
+AZN,AstraZeneca,n100
+PDD,PDD Holdings,n100
+ARM,Arm Holdings,n100
+MELI,MercadoLibre,n100
+MSTR,Strategy,n100
+SHOP,Shopify,n100
+BRK-B,Berkshire Hathaway,spx
+JPM,JPMorgan Chase,spx
+LLY,Eli Lilly,spx
+V,Visa,spx
+WMT,Walmart,spx
+ORCL,Oracle,spx
+MA,Mastercard,spx
+XOM,Exxon Mobil,spx
+UNH,UnitedHealth,spx
+JNJ,Johnson & Johnson,spx
+HD,Home Depot,spx
+PG,Procter & Gamble,spx
+ABBV,AbbVie,spx
+BAC,Bank of America,spx
+KO,Coca-Cola,spx
+CRM,Salesforce,spx
+WFC,Wells Fargo,spx
+CVX,Chevron,spx
+MRK,Merck,spx
+PM,Philip Morris,spx
+IBM,IBM,spx
+GE,GE Aerospace,spx
+ABT,Abbott,spx
+MCD,McDonald's,spx
+NOW,ServiceNow,spx
+DIS,Disney,spx
+T,AT&T,spx
+GS,Goldman Sachs,spx
+ACN,Accenture,spx
+RTX,RTX,spx
+UBER,Uber,spx
+CAT,Caterpillar,spx
+MS,Morgan Stanley,spx
+VZ,Verizon,spx
+AXP,American Express,spx
+TMO,Thermo Fisher,spx
+BX,Blackstone,spx
+SPGI,S&P Global,spx
+SCHW,Charles Schwab,spx
+NEE,NextEra Energy,spx
+BLK,BlackRock,spx
+C,Citigroup,spx
+DHR,Danaher,spx
+PGR,Progressive,spx
+LOW,Lowe's,spx
+SYK,Stryker,spx
+ETN,Eaton,spx
+UNP,Union Pacific,spx
+BSX,Boston Scientific,spx
+COP,ConocoPhillips,spx
+DE,Deere,spx
+ANET,Arista Networks,spx
+KKR,KKR,spx
+MMC,Marsh McLennan,spx
+PLD,Prologis,spx
+LMT,Lockheed Martin,spx
+WELL,Welltower,spx
+CB,Chubb,spx
+BA,Boeing,spx
+ICE,Intercontinental Exchange,spx
+SO,Southern Company,spx
+MO,Altria,spx
+CME,CME Group,spx
+UPS,UPS,spx
+AMT,American Tower,spx
+NKE,Nike,spx
+SHW,Sherwin-Williams,spx
+DUK,Duke Energy,spx
+MCK,McKesson,spx
+BMY,Bristol-Myers Squibb,spx
+GEV,GE Vernova,spx
+HCA,HCA Healthcare,spx
+ELV,Elevance Health,spx
+CI,Cigna,spx
+CVS,CVS Health,spx
+VST,Vistra,spx
+DELL,Dell,spx

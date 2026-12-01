@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>US Stock 3D Map</title>
+<style>
+  :root { --bg:#111214; --panel:#1b1c1f; --line:#2c2d31; --tx:#ecebe6; --tx2:#a9a8a1; --tx3:#77766f; --up:#2fbf71; --dn:#e5484d; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--tx); font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Segoe UI",sans-serif; overflow:hidden; }
+  #app { position:fixed; inset:0; }
+  header { position:fixed; top:0; left:0; right:0; display:flex; align-items:center; gap:16px; padding:12px 16px; z-index:5; pointer-events:none; flex-wrap:wrap; }
+  header > * { pointer-events:auto; }
+  h1 { font-size:15px; font-weight:500; margin:0; }
+  .meta { font-size:13px; color:var(--tx2); }
+  .badge { font-size:11px; padding:2px 8px; border-radius:6px; background:#3a2e12; color:#f0c674; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { background:transparent; border:0; color:var(--tx2); font-size:12px; padding:6px 10px; cursor:pointer; }
+  .seg button.on { background:#2a2b30; color:var(--tx); }
+  input { background:var(--panel); border:1px solid var(--line); color:var(--tx); border-radius:8px; padding:6px 10px; font-size:12px; width:130px; }
+  #info { position:fixed; right:16px; top:64px; width:260px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; font-size:13px; z-index:5; display:none; }
+  #info .t { font-size:16px; font-weight:500; }
+  #info .n { color:var(--tx2); font-size:12px; margin-bottom:8px; }
+  #info .row { display:flex; justify-content:space-between; padding:3px 0; color:var(--tx2); }
+  #info .row b { font-weight:500; color:var(--tx); font-variant-numeric:tabular-nums; }
+  #info h4 { font-size:12px; font-weight:500; color:var(--tx3); margin:10px 0 4px; }
+  #legend { position:fixed; left:16px; bottom:14px; font-size:12px; color:var(--tx2); z-index:5; display:flex; align-items:center; gap:8px; }
+  #legend .bar { width:160px; height:8px; border-radius:4px; }
+  #hint { position:fixed; right:16px; bottom:14px; font-size:11px; color:var(--tx3); z-index:5; }
+  .lbl { font-size:11px; color:var(--tx); text-shadow:0 0 3px #000,0 0 3px #000; pointer-events:none; white-space:nowrap; transform:translateY(-14px); }
+  .lbl.dim { color:var(--tx2); }
+  .up { color:var(--up)!important; } .dn { color:var(--dn)!important; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<header>
+  <h1>US Stock 3D Map</h1>
+  <span class="meta" id="date">불러오는 중…</span>
+  <span class="badge" id="synth" style="display:none">가상 데이터</span>
+  <div class="seg" id="colorSeg">
+    <button data-c="chg1" class="on">1일 등락</button>
+    <button data-c="chg5">5일 등락</button>
+    <button data-c="cluster">시장 그룹</button>
+  </div>
+  <input id="q" placeholder="티커 검색 (예: NVDA)" autocomplete="off">
+</header>
+<div id="info"></div>
+<div id="legend"></div>
+<div id="hint">드래그 회전 · 스크롤 확대 · 종목 클릭 고정</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+
+const CLUSTER_COLORS = ["#3987e5","#d95926","#199e70","#c98500","#d55181","#0ca30c","#9085e9","#e66767",
+                        "#5fb8d6","#b07cc6","#a3a35a","#d08a5c","#6c8fbf","#8fbf6c","#bf6c8f","#7a7a7a"];
+const SCALE = 6;
+
+const data = await fetch("data/latest.json", { cache: "no-store" }).then(r => r.json());
+const items = data.items;
+document.getElementById("date").innerHTML =
+  `${data.date} 종가 · 상관 ${data.window}일 · SPY <span class="${data.market_chg1 >= 0 ? "up" : "dn"}">${pct(data.market_chg1)}</span>`;
+if (data.synthetic) document.getElementById("synth").style.display = "";
+
+const app = document.getElementById("app");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x111214);
+app.appendChild(renderer.domElement);
+const labelR = new CSS2DRenderer();
+labelR.setSize(innerWidth, innerHeight);
+Object.assign(labelR.domElement.style, { position: "absolute", top: "0", pointerEvents: "none" });
+app.appendChild(labelR.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 4, 24);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.4;
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(5, 10, 7); scene.add(dl);
+
+const caps = items.map(d => d.mcap || 0).filter(Boolean);
+const maxCap = Math.max(...caps);
+const geo = new THREE.SphereGeometry(1, 24, 16);
+const top = new Set([...items].sort((a, b) => (b.mcap || 0) - (a.mcap || 0)).slice(0, 30).map(d => d.t));
+const byT = {};
+const meshes = items.map(d => {
+  const r = 0.09 + 0.42 * Math.sqrt((d.mcap || maxCap * 0.01) / maxCap);
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 }));
+  m.scale.setScalar(r);
+  m.position.set(d.x * SCALE, d.y * SCALE, d.z * SCALE);
+  m.userData = d;
+  const el = document.createElement("div");
+  el.className = "lbl"; el.textContent = d.t;
+  const lbl = new CSS2DObject(el); lbl.position.set(0, 1, 0); m.add(lbl);
+  lbl.visible = top.has(d.t);
+  m.userData.lbl = lbl;
+  scene.add(m);
+  byT[d.t] = m;
+  return m;
+});
+
+let colorMode = "chg1";
+function divColor(v) {
+  const t = Math.max(-1, Math.min(1, v / 0.03));
+  const mid = new THREE.Color("#4a4b50");
+  return t >= 0 ? mid.lerp(new THREE.Color("#2fbf71"), t) : mid.lerp(new THREE.Color("#e5484d"), -t);
+}
+function recolor() {
+  meshes.forEach(m => {
+    const d = m.userData;
+    m.material.color = colorMode === "cluster"
+      ? new THREE.Color(CLUSTER_COLORS[(d.cluster - 1) % CLUSTER_COLORS.length])
+      : divColor(d[colorMode]);
+  });
+  const lg = document.getElementById("legend");
+  lg.innerHTML = colorMode === "cluster"
+    ? "색 = 상관관계로 묶인 시장 그룹"
+    : `<span class="dn">-3%</span><div class="bar" style="background:linear-gradient(90deg,#e5484d,#4a4b50,#2fbf71)"></div><span class="up">+3%</span>`;
+}
+document.querySelectorAll("#colorSeg button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#colorSeg button").forEach(x => x.classList.toggle("on", x === b));
+  colorMode = b.dataset.c; recolor();
+});
+recolor();
+
+// hover / select
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let hovered = null, pinned = null, links = null;
+const info = document.getElementById("info");
+function pct(v) { return (v >= 0 ? "+" : "") + (v * 100).toFixed(2) + "%"; }
+function fmtCap(v) { return !v ? "-" : v >= 1e12 ? "$" + (v / 1e12).toFixed(2) + "T" : "$" + (v / 1e9).toFixed(0) + "B"; }
+function show(m) {
+  if (links) { scene.remove(links); links = null; }
+  meshes.forEach(x => { x.userData.lbl.visible = top.has(x.userData.t); x.userData.lbl.element.classList.remove("dim"); });
+  if (!m) { info.style.display = "none"; return; }
+  const d = m.userData;
+  const pts = [];
+  d.nbrs.forEach(([t]) => { const o = byT[t]; if (o) { pts.push(m.position, o.position); o.userData.lbl.visible = true; o.userData.lbl.element.classList.add("dim"); } });
+  links = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: 0xbbbbbb, transparent: true, opacity: 0.5 }));
+  scene.add(links);
+  d.lbl.visible = true;
+  const c = v => `<b class="${v >= 0 ? "up" : "dn"}">${pct(v)}</b>`;
+  info.innerHTML = `<div class="t">${d.t}</div><div class="n">${d.name}</div>
+    <div class="row">가격<b>$${d.price}</b></div>
+    <div class="row">시가총액<b>${fmtCap(d.mcap)}</b></div>
+    <div class="row">1일${c(d.chg1)}</div><div class="row">5일${c(d.chg5)}</div>
+    <div class="row">시장 그룹<b>#${d.cluster}</b></div>
+    <h4>함께 움직이는 종목 (시장요인 제거 후 상관)</h4>
+    ${d.nbrs.map(([t, r]) => `<div class="row">${t}<b>${r.toFixed(2)}</b></div>`).join("")}`;
+  info.style.display = "block";
+}
+renderer.domElement.addEventListener("pointermove", e => {
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(meshes)[0]?.object || null;
+  renderer.domElement.style.cursor = hit ? "pointer" : "grab";
+  if (!pinned && hit !== hovered) { hovered = hit; show(hit); }
+});
+renderer.domElement.addEventListener("click", () => {
+  pinned = hovered && pinned !== hovered ? hovered : null;
+  controls.autoRotate = !pinned;
+  show(pinned || hovered);
+});
+renderer.domElement.addEventListener("pointerdown", () => { controls.autoRotate = false; });
+
+document.getElementById("q").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const m = byT[e.target.value.trim().toUpperCase()];
+  if (!m) return;
+  pinned = hovered = m; controls.autoRotate = false; show(m);
+  controls.target.copy(m.position);
+});
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labelR.setSize(innerWidth, innerHeight);
+});
+(function loop() {
+  controls.update();
+  renderer.render(scene, camera); labelR.render(scene, camera);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
