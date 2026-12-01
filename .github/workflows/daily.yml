@@ -5,6 +5,11 @@ on:
     # 22:30 UTC = 07:30 KST, Mon-Fri US trading days (after the 16:00 ET close in both EST and EDT)
     - cron: "30 22 * * 1-5"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even if the trading date is unchanged"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,7 +28,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python pipeline/build.py
+      - run: python pipeline/build.py ${{ inputs.force && '--force' || '' }}
       - name: Commit data
         run: |
           git config user.name "github-actions[bot]"

@@ -22,7 +22,7 @@ docs/data/history/*.json      날짜별 스냅샷
 2. 최근 90 거래일에서 종목별 SPY 베타를 추정해 시장 요인 제거
 3. 잔차 상관계수 ρ → 거리 `sqrt(2(1-ρ))`
 4. UMAP(3차원, precomputed) 임베딩 → 전날 좌표에 Procrustes 정렬해 화면이 튀지 않게 함
-5. 평균 연결 계층 군집으로 시장 그룹 14개, 종목별 상관 상위 5개 저장
+5. Ward 계층 군집으로 시장 그룹 14개, 종목별 상관 상위 5개 저장
 
 `WINDOW`, `N_CLUSTERS` 등은 `pipeline/build.py` 상단에서 조정.
 

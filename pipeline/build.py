@@ -140,7 +140,9 @@ def main() -> None:
     np.fill_diagonal(dist, 0)
 
     xyz = align_to_previous(embed(dist), cols)
-    clusters = fcluster(linkage(squareform(dist, checks=False), "average"),
+    # sqrt(2(1-rho)) is the Euclidean distance between standardized residual series,
+    # so Ward linkage is valid and avoids the one-giant-cluster chaining of "average".
+    clusters = fcluster(linkage(squareform(dist, checks=False), "ward"),
                         N_CLUSTERS, criterion="maxclust")
 
     names = dict(zip(uni["ticker"], uni["name"]))
