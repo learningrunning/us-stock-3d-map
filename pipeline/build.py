@@ -7,7 +7,8 @@ Steps
 4. Distance d = sqrt(2 * (1 - rho)) -> UMAP to 3D (precomputed metric).
 5. Align to yesterday's coordinates (orthogonal Procrustes) so the map doesn't flip.
 6. Hierarchical clusters + top correlated neighbours per ticker (for category validation).
-7. Write docs/data/latest.json and docs/data/history/<date>.json.
+7. Per-ticker layers: market-adjusted 1-day return, 12-1 momentum, 60-day volatility.
+8. Write docs/data/latest.json and docs/data/history/<date>.json.
 
 Usage
     python pipeline/build.py              # real data via yfinance
@@ -35,6 +36,10 @@ WINDOW = 90          # trading days used for correlation
 N_CLUSTERS = 14      # market groups (for comparing with category anchors)
 N_NEIGHBOURS = 5     # top correlated peers stored per ticker
 MARKET = "SPY"
+COVERAGE = 0.9       # min share of real prices a ticker needs inside a window
+MAX_FFILL = 5        # trading days a missing price may be carried forward
+MOM_SKIP, MOM_LOOKBACK = 21, 252   # 12-1 momentum: skip the last month of a ~1y lookback
+VOL_WINDOW = 60      # trading days for realised volatility
 
 
 # ---------- data ----------
@@ -78,15 +83,84 @@ def fetch_synthetic(tickers: list[str], days: int = 300, seed: int = 7):
 
 
 # ---------- analytics ----------
-def residual_returns(px: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    rets = np.log(px).diff().iloc[1:]
-    win = rets.tail(WINDOW)
-    win = win.loc[:, win.notna().mean() > 0.9].ffill().fillna(0)
-    m = win.pop(MARKET)
+def clean_window(px: pd.DataFrame, n: int) -> pd.DataFrame:
+    """Last n+1 price rows, tickers with enough coverage, short gaps carried forward.
+
+    Gaps are filled on PRICES, never on returns: a missing day then counts as a 0% move and
+    the real move lands on the next observed day. Forward-filling returns would copy
+    yesterday's move into the gap and count it twice.
+    """
+    win = px.tail(n + 1)
+    keep = win.columns[win.notna().mean() > COVERAGE]
+    return win[keep].ffill(limit=MAX_FFILL)
+
+
+def residual_returns(px: pd.DataFrame) -> pd.DataFrame:
+    """Log returns over the last WINDOW days with the SPY factor removed (for the map)."""
+    win = clean_window(px, WINDOW)
+    if MARKET not in win:
+        raise SystemExit(f"{MARKET} prices missing; cannot remove the market factor")
+    # Anything still missing is a gap longer than MAX_FFILL or pre-listing: treat as no move.
+    rets = np.log(win).diff().iloc[1:].fillna(0)
+    m = rets.pop(MARKET)
     mc = m - m.mean()
-    beta = (win.sub(win.mean())).mul(mc, axis=0).sum() / (mc ** 2).sum()
-    resid = win - np.outer(m, beta)
-    return rets, resid
+    beta = (rets.sub(rets.mean())).mul(mc, axis=0).sum() / (mc ** 2).sum()
+    return rets - np.outer(m, beta)
+
+
+def stock_metrics(px: pd.DataFrame, tickers: list[str]) -> dict[str, dict]:
+    """Per-ticker numbers for the colour layers and the info card. NaN = not computable.
+
+    chg1 / chg5   raw simple return; today's price must be a real print (no carry-forward)
+    beta, alpha   market model on simple returns, WINDOW days ending YESTERDAY
+    exp1          alpha + beta * SPY today  (the part of today's move the market explains)
+    abn1          chg1 - exp1               (market-adjusted return)
+    mom           12-1 momentum: P[t-21] / P[t-252] - 1
+    vol           annualised realised volatility of the last VOL_WINDOW daily returns
+    """
+    raw = px
+    filled = px.ffill(limit=MAX_FFILL)
+    r_raw = raw.pct_change(fill_method=None)
+    r_fill = filled.pct_change(fill_method=None)
+    est = r_fill.iloc[-WINDOW - 1:-1]          # estimation window excludes today
+    m_est = est[MARKET]
+    today_ok = raw.iloc[-1].notna()
+    chg1 = raw.iloc[-1] / raw.iloc[-2] - 1     # NaN if either day lacks a real print
+    chg5 = (raw.iloc[-1] / filled.iloc[-6] - 1).where(today_ok)
+    m1 = chg1[MARKET]
+    n = len(px)
+
+    out = {}
+    for t in tickers:
+        ok = est[t].notna() & m_est.notna()
+        if ok.sum() >= COVERAGE * WINDOW:
+            y, x = est[t][ok], m_est[ok]
+            beta = float(((y - y.mean()) * (x - x.mean())).sum() / ((x - x.mean()) ** 2).sum())
+            alpha = float(y.mean() - beta * x.mean())
+        else:
+            beta = alpha = np.nan
+        exp1 = alpha + beta * m1
+        vol_r = r_raw[t].iloc[-VOL_WINDOW:].dropna()
+        out[t] = {
+            "chg1": chg1[t], "chg5": chg5[t], "beta": beta, "exp1": exp1,
+            "abn1": chg1[t] - exp1,
+            "mom": (filled[t].iloc[-1 - MOM_SKIP] / filled[t].iloc[-1 - MOM_LOOKBACK] - 1
+                    if n > MOM_LOOKBACK else np.nan),
+            "vol": (vol_r.std() * np.sqrt(252) if len(vol_r) >= COVERAGE * VOL_WINDOW else np.nan),
+            "stale": not bool(today_ok[t]),
+            "price": raw[t].dropna().iloc[-1] if raw[t].notna().any() else np.nan,
+            "price_date": (raw[t].last_valid_index().date().isoformat()
+                           if raw[t].notna().any() else None),
+        }
+    return out
+
+
+def num(v, nd: int):
+    """JSON-safe rounding: NaN/inf/None -> null (json.dumps would emit invalid NaN)."""
+    if v is None:
+        return None
+    v = float(v)
+    return round(v, nd) if np.isfinite(v) else None
 
 
 def embed(dist: np.ndarray, seed: int = 42) -> np.ndarray:
@@ -132,8 +206,11 @@ def main() -> None:
             print(f"No new trading day ({asof}); nothing to do.")
             return
 
-    rets, resid = residual_returns(px)
+    resid = residual_returns(px)
     cols = list(resid.columns)
+    met = stock_metrics(px, cols)
+    dropped = [{"t": t, "reason": "no_data" if t not in px or px[t].isna().all() else "coverage"}
+               for t in tickers if t not in cols]
     rho = np.corrcoef(resid.values.T)
     rho = np.clip(np.nan_to_num(rho), -1, 1)
     dist = np.sqrt(np.maximum(2 * (1 - rho), 0))
@@ -146,27 +223,34 @@ def main() -> None:
                         N_CLUSTERS, criterion="maxclust")
 
     names = dict(zip(uni["ticker"], uni["name"]))
-    last = px.iloc[-1]
-    chg1 = (px.iloc[-1] / px.iloc[-2] - 1)
-    chg5 = (px.iloc[-1] / px.iloc[-6] - 1)
     items = []
     for i, t in enumerate(cols):
         order = np.argsort(-rho[i])
         nbrs = [[cols[j], round(float(rho[i, j]), 3)] for j in order if j != i][:N_NEIGHBOURS]
-        items.append({
+        k = met[t]
+        item = {
             "t": t, "name": names.get(t, t),
-            "mcap": mcap.get(t), "price": round(float(last[t]), 2),
-            "chg1": round(float(chg1[t]), 5), "chg5": round(float(chg5[t]), 5),
+            "mcap": mcap.get(t), "price": num(k["price"], 2),
+            "chg1": num(k["chg1"], 5), "chg5": num(k["chg5"], 5),
+            "abn1": num(k["abn1"], 5), "exp1": num(k["exp1"], 5), "beta": num(k["beta"], 3),
+            "mom": num(k["mom"], 4), "vol": num(k["vol"], 4),
             "x": round(float(xyz[i, 0]), 4), "y": round(float(xyz[i, 1]), 4),
             "z": round(float(xyz[i, 2]), 4),
             "cluster": int(clusters[i]), "nbrs": nbrs,
-        })
+        }
+        if k["stale"]:
+            item["stale"] = True
+            item["price_date"] = k["price_date"]
+        items.append(item)
 
     out = {"date": asof, "window": WINDOW, "synthetic": bool(args.synthetic),
-           "market_chg1": round(float(chg1[MARKET]), 5), "items": items}
+           "market_chg1": num(px[MARKET].iloc[-1] / px[MARKET].iloc[-2] - 1, 5),
+           "metrics": {"beta_window": WINDOW, "mom": [MOM_LOOKBACK, MOM_SKIP],
+                       "vol_window": VOL_WINDOW},
+           "dropped": dropped, "items": items}
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "history").mkdir(exist_ok=True)
-    txt = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+    txt = json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     latest.write_text(txt)
     (DATA / "history" / f"{asof}.json").write_text(txt)
     print(f"Wrote {len(items)} tickers for {asof} (dropped: {sorted(set(tickers) - set(cols))})")

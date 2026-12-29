@@ -14,8 +14,8 @@
   h1 { font-size:15px; font-weight:500; margin:0; }
   .meta { font-size:13px; color:var(--tx2); }
   .badge { font-size:11px; padding:2px 8px; border-radius:6px; background:#3a2e12; color:#f0c674; }
-  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
-  .seg button { background:transparent; border:0; color:var(--tx2); font-size:12px; padding:6px 10px; cursor:pointer; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow-x:auto; max-width:100%; }
+  .seg button { background:transparent; border:0; color:var(--tx2); font-size:12px; padding:6px 10px; cursor:pointer; white-space:nowrap; }
   .seg button.on { background:#2a2b30; color:var(--tx); }
   input { background:var(--panel); border:1px solid var(--line); color:var(--tx); border-radius:8px; padding:6px 10px; font-size:12px; width:130px; }
   #info { position:fixed; right:16px; top:64px; width:260px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; font-size:13px; z-index:5; display:none; }
@@ -24,8 +24,19 @@
   #info .row { display:flex; justify-content:space-between; padding:3px 0; color:var(--tx2); }
   #info .row b { font-weight:500; color:var(--tx); font-variant-numeric:tabular-nums; }
   #info h4 { font-size:12px; font-weight:500; color:var(--tx3); margin:10px 0 4px; }
+  #info .sub { padding-left:10px; font-size:12px; }
+  #info .note { font-size:11px; color:var(--tx3); margin-top:6px; }
+  #info .nb { display:grid; grid-template-columns:1fr 44px 64px; gap:0 8px; padding:3px 0; color:var(--tx2); }
+  #info .nb b { font-weight:500; color:var(--tx); text-align:right; font-variant-numeric:tabular-nums; }
+  #info .nb.hd { font-size:11px; color:var(--tx3); }
+  #info .nb.hd span:not(:first-child) { text-align:right; }
+  @media (max-width:600px) {
+    #info { left:12px; right:12px; width:auto; top:auto; bottom:36px; max-height:52vh; overflow-y:auto; }
+    #hint { display:none; }
+  }
   #legend { position:fixed; left:16px; bottom:14px; font-size:12px; color:var(--tx2); z-index:5; display:flex; align-items:center; gap:8px; }
   #legend .bar { width:160px; height:8px; border-radius:4px; }
+  #legend .na { width:10px; height:10px; border-radius:50%; background:#3a3b40; opacity:.5; display:inline-block; }
   #hint { position:fixed; right:16px; bottom:14px; font-size:11px; color:var(--tx3); z-index:5; }
   .lbl { font-size:11px; color:var(--tx); text-shadow:0 0 3px #000,0 0 3px #000; pointer-events:none; white-space:nowrap; transform:translateY(-14px); }
   .lbl.dim { color:var(--tx2); }
@@ -45,8 +56,11 @@
   <span class="meta" id="date">불러오는 중…</span>
   <span class="badge" id="synth" style="display:none">가상 데이터</span>
   <div class="seg" id="colorSeg">
-    <button data-c="chg1" class="on">1일 등락</button>
+    <button data-c="abn1">시장 대비</button>
+    <button data-c="chg1">1일 등락</button>
     <button data-c="chg5">5일 등락</button>
+    <button data-c="mom">12–1 모멘텀</button>
+    <button data-c="vol">60일 변동성</button>
     <button data-c="cluster">시장 그룹</button>
   </div>
   <input id="q" placeholder="티커 검색 (예: NVDA)" autocomplete="off">
@@ -63,11 +77,22 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 const CLUSTER_COLORS = ["#3987e5","#d95926","#199e70","#c98500","#d55181","#0ca30c","#9085e9","#e66767",
                         "#5fb8d6","#b07cc6","#a3a35a","#d08a5c","#6c8fbf","#8fbf6c","#bf6c8f","#7a7a7a"];
 const SCALE = 6;
+const DROP_REASON = { no_data: "가격 데이터 없음", coverage: "최근 90거래일 가격 부족" };
+// Fixed colour ranges, so the same value gets the same colour every day. Values beyond clamp.
+const MODES = {
+  abn1:  { kind: "div", range: 0.03, lo: "-3%",  hi: "+3%",  note: "시장(SPY 베타)으로 설명되는 몫을 뺀 1일 수익률" },
+  chg1:  { kind: "div", range: 0.03, lo: "-3%",  hi: "+3%",  note: "1일 등락률" },
+  chg5:  { kind: "div", range: 0.03, lo: "-3%",  hi: "+3%",  note: "5일 등락률" },
+  mom:   { kind: "div", range: 0.5,  lo: "-50%", hi: "+50%", note: "12–1 모멘텀: 1개월 전 / 12개월 전 가격 − 1" },
+  vol:   { kind: "seq", min: 0.15, max: 0.6, lo: "15%", hi: "60%", note: "최근 60거래일 실현변동성(연율)" },
+};
+const NA_COLOR = "#3a3b40";
 
 const data = await fetch("data/latest.json", { cache: "no-store" }).then(r => r.json());
 const items = data.items;
 document.getElementById("date").innerHTML =
-  `${data.date} 종가 · 상관 ${data.window}일 · SPY <span class="${data.market_chg1 >= 0 ? "up" : "dn"}">${pct(data.market_chg1)}</span>`;
+  `${data.date} 종가 · 상관 ${data.window}일 · SPY <span class="${data.market_chg1 >= 0 ? "up" : "dn"}">${pct(data.market_chg1)}</span>` +
+  (data.dropped?.length ? ` · <span title="${data.dropped.map(d => `${d.t}: ${DROP_REASON[d.reason] || d.reason}`).join("\n")}">제외 ${data.dropped.length}</span>` : "");
 if (data.synthetic) document.getElementById("synth").style.display = "";
 
 const app = document.getElementById("app");
@@ -112,27 +137,47 @@ const meshes = items.map(d => {
   return m;
 });
 
-let colorMode = "chg1";
-function divColor(v) {
-  const t = Math.max(-1, Math.min(1, v / 0.03));
+const has = k => items.some(d => d[k] != null);
+// Older snapshots (before these layers existed) lack abn1/mom/vol: hide those buttons.
+const segBtns = [...document.querySelectorAll("#colorSeg button")];
+segBtns.forEach(b => { if (b.dataset.c !== "cluster" && !has(b.dataset.c)) b.style.display = "none"; });
+const HAS_ABN = has("abn1");
+let colorMode = HAS_ABN ? "abn1" : "chg1";
+function divColor(v, range) {
+  const t = Math.max(-1, Math.min(1, v / range));
   const mid = new THREE.Color("#4a4b50");
   return t >= 0 ? mid.lerp(new THREE.Color("#2fbf71"), t) : mid.lerp(new THREE.Color("#e5484d"), -t);
 }
+function seqColor(v, lo, hi) {
+  const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+  return new THREE.Color("#2e4a6b").lerp(new THREE.Color("#f2b84b"), t);
+}
 function recolor() {
+  const M = MODES[colorMode];
   meshes.forEach(m => {
-    const d = m.userData;
+    const d = m.userData, v = d[colorMode];
+    const missing = colorMode !== "cluster" && v == null;
+    m.material.transparent = missing;
+    m.material.opacity = missing ? 0.35 : 1;
     m.material.color = colorMode === "cluster"
       ? new THREE.Color(CLUSTER_COLORS[(d.cluster - 1) % CLUSTER_COLORS.length])
-      : divColor(d[colorMode]);
+      : missing ? new THREE.Color(NA_COLOR)
+      : M.kind === "seq" ? seqColor(v, M.min, M.max) : divColor(v, M.range);
   });
   const lg = document.getElementById("legend");
-  lg.innerHTML = colorMode === "cluster"
-    ? "색 = 상관관계로 묶인 시장 그룹"
-    : `<span class="dn">-3%</span><div class="bar" style="background:linear-gradient(90deg,#e5484d,#4a4b50,#2fbf71)"></div><span class="up">+3%</span>`;
+  if (colorMode === "cluster") { lg.innerHTML = "색 = 상관관계로 묶인 시장 그룹"; return; }
+  const grad = M.kind === "seq" ? "#2e4a6b,#f2b84b" : "#e5484d,#4a4b50,#2fbf71";
+  const [lc, hc] = M.kind === "seq" ? ["", ""] : ["dn", "up"];
+  lg.innerHTML = `<span class="${lc}">${M.lo}</span><div class="bar" style="background:linear-gradient(90deg,${grad})"></div><span class="${hc}">${M.hi}</span>`
+    + `<span title="${M.note}">ⓘ</span><span class="na"></span>값 없음`;
+  lg.title = M.note + " · 범위 밖 값은 양 끝 색";
 }
-document.querySelectorAll("#colorSeg button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("#colorSeg button").forEach(x => x.classList.toggle("on", x === b));
-  colorMode = b.dataset.c; recolor();
+segBtns.forEach(b => {
+  b.classList.toggle("on", b.dataset.c === colorMode);
+  b.onclick = () => {
+    segBtns.forEach(x => x.classList.toggle("on", x === b));
+    colorMode = b.dataset.c; recolor();
+  };
 });
 recolor();
 
@@ -140,7 +185,7 @@ recolor();
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 let hovered = null, pinned = null, links = null;
 const info = document.getElementById("info");
-function pct(v) { return (v >= 0 ? "+" : "") + (v * 100).toFixed(2) + "%"; }
+function pct(v, nd = 2) { return v == null ? "–" : (v >= 0 ? "+" : "") + (v * 100).toFixed(nd) + "%"; }
 function fmtCap(v) { return !v ? "-" : v >= 1e12 ? "$" + (v / 1e12).toFixed(2) + "T" : "$" + (v / 1e9).toFixed(0) + "B"; }
 function show(m) {
   if (links) { scene.remove(links); links = null; }
@@ -153,14 +198,28 @@ function show(m) {
     new THREE.LineBasicMaterial({ color: 0xbbbbbb, transparent: true, opacity: 0.5 }));
   scene.add(links);
   d.lbl.visible = true;
-  const c = v => `<b class="${v >= 0 ? "up" : "dn"}">${pct(v)}</b>`;
+  const c = (v, nd) => v == null ? `<b>–</b>` : `<b class="${v >= 0 ? "up" : "dn"}">${pct(v, nd)}</b>`;
+  const nb = d.nbrs.map(([t, r]) => [t, r, byT[t]?.userData.abn1]);
+  const nbV = nb.map(x => x[2]).filter(v => v != null);
+  const nbAvg = nbV.length ? nbV.reduce((a, b) => a + b, 0) / nbV.length : null;
+  const today = d.stale
+    ? `<div class="row">1일<b>오늘 가격 없음</b></div>`
+    : `<div class="row">1일 등락${c(d.chg1)}</div>` + (d.abn1 === undefined ? "" :
+      `<div class="row sub">시장 몫 (β ${d.beta?.toFixed(2) ?? "–"} × SPY)${c(d.exp1)}</div>
+       <div class="row sub">시장 대비${c(d.abn1)}</div>`);
   info.innerHTML = `<div class="t">${d.t}</div><div class="n">${d.name}</div>
-    <div class="row">가격<b>$${d.price}</b></div>
+    <div class="row">가격<b>$${d.price ?? "–"}${d.stale ? ` <span style="color:var(--tx3)">(${d.price_date})</span>` : ""}</b></div>
     <div class="row">시가총액<b>${fmtCap(d.mcap)}</b></div>
-    <div class="row">1일${c(d.chg1)}</div><div class="row">5일${c(d.chg5)}</div>
+    ${today}
+    <div class="row">5일 등락${c(d.chg5)}</div>
+    ${d.mom !== undefined ? `<div class="row">12–1 모멘텀${c(d.mom, 1)}</div>
+    <div class="row">60일 변동성 (연율)<b>${d.vol == null ? "–" : (d.vol * 100).toFixed(1) + "%"}</b></div>` : ""}
     <div class="row">시장 그룹<b>#${d.cluster}</b></div>
     <h4>함께 움직이는 종목 (시장요인 제거 후 상관)</h4>
-    ${d.nbrs.map(([t, r]) => `<div class="row">${t}<b>${r.toFixed(2)}</b></div>`).join("")}`;
+    <div class="nb hd"><span></span><span>상관</span><span>${HAS_ABN ? "시장 대비" : ""}</span></div>
+    ${nb.map(([t, r, a]) => `<div class="nb">${t}<b>${r.toFixed(2)}</b>${HAS_ABN ? c(a) : "<span></span>"}</div>`).join("")}
+    ${nbAvg == null ? "" : `<div class="nb" style="border-top:1px solid var(--line);margin-top:2px">이웃 평균<span></span>${c(nbAvg)}</div>`}
+    ${d.abn1 === undefined ? "" : `<div class="note">시장 몫 = α + β×SPY 1일, α·β는 어제까지 ${data.metrics?.beta_window ?? 90}거래일로 추정</div>`}`;
   info.style.display = "block";
 }
 renderer.domElement.addEventListener("pointermove", e => {
@@ -170,7 +229,13 @@ renderer.domElement.addEventListener("pointermove", e => {
   renderer.domElement.style.cursor = hit ? "pointer" : "grab";
   if (!pinned && hit !== hovered) { hovered = hit; show(hit); }
 });
-renderer.domElement.addEventListener("click", () => {
+function pick(e) {
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  return ray.intersectObjects(meshes)[0]?.object || null;
+}
+renderer.domElement.addEventListener("click", e => {
+  hovered = pick(e);   // touch screens have no hover, so pick at the tap position
   pinned = hovered && pinned !== hovered ? hovered : null;
   controls.autoRotate = !pinned;
   show(pinned || hovered);
